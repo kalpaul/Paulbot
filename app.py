@@ -1,4 +1,4 @@
- from flask import Flask
+from flask import Flask
 import requests
 from datetime import datetime
 from collections import deque
