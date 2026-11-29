@@ -93,5 +93,7 @@ def home():
     html = f'<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>PaulBot Pro - REAL</title></head><body style="background:#0f0f12;color:white;font-family:Arial;text-align:center;padding:10px;"><h1>🤖 PaulBot Pro - REAL DATA</h1><p>Updated: {now} - Kampala | Real Forex API</p><a href="/" style="background:#2563eb;color:white;padding:10px 20px;border-radius:10px;text-decoration:none;">🔄 REFRESH SIGNALS</a>{cards}<p style="color:#888;">Real prices from open.er-api.com | RSI calculated from real moves | No random signals</p></body></html>'
     return html
 
+import os
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
