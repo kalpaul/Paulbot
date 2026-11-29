@@ -1,5 +1,4 @@
-from flask import Flask
-import random, datetime
+
 from flask import Flask, render_template_string
 import random
 from datetime import datetime
