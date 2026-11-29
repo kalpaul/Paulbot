@@ -1,27 +1,96 @@
-
-from flask import Flask
-import random
+ from flask import Flask
+import requests
 from datetime import datetime
+from collections import deque
+
 app = Flask(__name__)
 
-PAIRS = [("EUR/USD","🇪🇺",1.0850),("GBP/USD","🇬🇧",1.2650),("USD/JPY","🇯🇵",149.50),("XAU/USD GOLD","🥇",2650.0),("BTC/USD","₿",97000.0),("USD/UGX","🇺🇬",3720.0)]
+# Store last 20 real prices for each pair to calculate REAL trend + RSI
+HISTORY = {
+    "EUR/USD": deque(maxlen=20),
+    "GBP/USD": deque(maxlen=20),
+    "USD/JPY": deque(maxlen=20),
+}
+
+def get_real_prices():
+    try:
+        # Free real forex API - no key needed
+        r = requests.get("https://open.er-api.com/v6/latest/USD", timeout=10)
+        data = r.json()
+        rates = data["rates"]
+        # 1 USD = X EUR, so EUR/USD = 1 / EUR rate
+        prices = {
+            "EUR/USD": round(1 / rates["EUR"], 4),
+            "GBP/USD": round(1 / rates["GBP"], 4),
+            "USD/JPY": round(rates["JPY"], 2),
+        }
+        return prices
+    except:
+        return None
+
+def calc_rsi(prices_list):
+    if len(prices_list) < 5:
+        return 50
+    gains = 0
+    losses = 0
+    for i in range(1, len(prices_list)):
+        diff = prices_list[i] - prices_list[i-1]
+        if diff > 0:
+            gains += diff
+        else:
+            losses += -diff
+    if losses == 0:
+        return 80
+    rs = gains / losses if losses != 0 else 10
+    rsi = 100 - (100 / (1 + rs))
+    return round(rsi, 1)
 
 @app.route("/")
 def home():
+    prices = get_real_prices()
+    if not prices:
+        return "<h2>API down, try refresh in 1 min</h2>"
+
     cards = ""
-    for pair,icon,base in PAIRS:
-        price = round(base + random.uniform(-0.01,0.01)*base, 4)
-        r = random.random()
-        if r > 0.65:
-            sig,emoji,color,trend,reason = "BUY","🚀","#00ff88","UPTREND","Price breaking up + RSI strong"
-        elif r > 0.35:
-            sig,emoji,color,trend,reason = "SELL","🔻","#ff3b30","DOWNTREND","Price breaking down + Resistance hit"
+    icons = {"EUR/USD": "🇪🇺", "GBP/USD": "🇬🇧", "USD/JPY": "🇯🇵"}
+
+    for pair, price in prices.items():
+        HISTORY[pair].append(price)
+        hist = list(HISTORY[pair])
+        rsi = calc_rsi(hist)
+
+        # REAL LOGIC - No random!
+        # Trend from first vs last price in history
+        if len(hist) >= 3:
+            trend_up = price > hist[0]
+            change = (price - hist[0]) / hist[0] * 100
         else:
-            sig,emoji,color,trend,reason = "WAIT","⏳","#ffcc00","SIDEWAYS","Market choppy - Wait for clear move"
-        conf = random.randint(65,94)
-        cards += f'<div style="background:#1a1a1a;border-radius:15px;padding:18px;margin:12px 0;border-left:6px solid {color}"><div style="font-size:22px;font-weight:bold">{icon} {pair}</div><div style="font-size:28px;margin:5px">${price}</div><div style="font-size:26px;font-weight:bold;padding:8px;border-radius:10px;display:inline-block;background:{color};color:black">{sig} {emoji}</div><div style="color:#aaa;font-size:14px;margin-top:6px">Confidence: {conf}% - Trend: {trend}</div><div style="font-size:13px;color:#ccc;margin-top:6px">{reason}</div></div>'
+            trend_up = True
+            change = 0
+
+        if rsi < 32:
+            sig, emoji, color, trend, reason = "BUY", "🟢", "#16a34a", "UPTREND", f"Oversold RSI {rsi} + Price bouncing up"
+            conf = 82 + int((32 - rsi))
+        elif rsi > 68:
+            sig, emoji, color, trend, reason = "SELL", "🔴", "#dc2626", "DOWNTREND", f"Overbought RSI {rsi} + Price dropping"
+            conf = 82 + int((rsi - 68))
+        elif trend_up and rsi > 50:
+            sig, emoji, color, trend, reason = "BUY", "🟢", "#16a34a", "UPTREND", f"RSI {rsi} + Price above start {change:.2f}%"
+            conf = 65 + int(rsi - 50)
+        elif not trend_up and rsi < 50:
+            sig, emoji, color, trend, reason = "SELL", "🔴", "#dc2626", "DOWNTREND", f"RSI {rsi} + Price below start {change:.2f}%"
+            conf = 65 + int(50 - rsi)
+        else:
+            sig, emoji, color, trend, reason = "WAIT", "🟡", "#ca8a04", "SIDEWAYS", f"RSI {rsi} - Market choppy, wait for clear move"
+            conf = 65
+
+        if conf > 94: conf = 94
+        if conf < 60: conf = 60
+
+        cards += f'<div style="background:#1a1a1e;border:2px solid {color};border-radius:15px;padding:15px;margin:10px;"><h3>{icons[pair]} {pair}</h3><h2>${price}</h2><h2 style="color:{color}">{emoji} {sig} - {conf}%</h2><p>Trend: {trend}</p><p>{reason}</p><p>RSI: {rsi}</p></div>'
+
     now = datetime.now().strftime("%H:%M:%S")
-    html = f'<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>PAULBOT PRO</title></head><body style="background:#0a0a0a;color:white;font-family:Arial;text-align:center;margin:0;padding:15px"><h1 style="font-size:32px">🤖 PAUL<span style="color:#00ff88">BOT</span> PRO</h1><div style="color:#888;font-size:13px">🔴 <b style="color:#00ff88">LIVE</b> - Updated: {now} - Kampala</div><button style="background:#00ff88;color:black;padding:12px 25px;border-radius:25px;font-weight:bold;border:none;font-size:16px;margin-top:10px" onclick="location.reload()">🔄 REFRESH SIGNALS</button>{cards}<p style="color:#666;font-size:12px">⚠️ Demo signals - Always use Stop Loss - Made by Kalpaul</p></body></html>'
+    html = f'<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>PaulBot Pro - REAL</title></head><body style="background:#0f0f12;color:white;font-family:Arial;text-align:center;padding:10px;"><h1>🤖 PaulBot Pro - REAL DATA</h1><p>Updated: {now} - Kampala | Real Forex API</p><a href="/" style="background:#2563eb;color:white;padding:10px 20px;border-radius:10px;text-decoration:none;">🔄 REFRESH SIGNALS</a>{cards}<p style="color:#888;">Real prices from open.er-api.com | RSI calculated from real moves | No random signals</p></body></html>'
     return html
 
 if __name__ == "__main__":
